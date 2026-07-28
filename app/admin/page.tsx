@@ -92,7 +92,7 @@ export default function AdminPage() {
       } else if (publishResult.beehiiv?.sent) {
         toast.success('Post published and newsletter sent!')
       } else {
-        toast.error(`Post published, but Beehiiv send failed: ${publishResult.beehiiv?.error || 'unknown error'}`)
+        toast.success('Post published! Use "Copy for Beehiiv" on the post to send the newsletter.')
       }
       setTitle(''); setSlug(''); setExcerpt(''); setBody(''); setEditingId(null)
       // Reload posts
@@ -122,22 +122,26 @@ export default function AdminPage() {
     setTab('posts')
   }
 
-  async function handleSendToBeehiiv(postId: string) {
+  async function handleCopyForBeehiiv(postId: string) {
     setSendingBeehiivId(postId)
     try {
-      const res = await fetch('/api/admin/beehiiv-resend', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ postId }),
-      })
-      const data = await res.json()
-      if (res.ok && data.beehiiv?.sent) {
-        toast.success('Sent to Beehiiv!')
-      } else {
-        toast.error(`Beehiiv send failed: ${data.beehiiv?.error || data.error || 'unknown error'}`)
-      }
+      const { data: post, error } = await supabase
+        .from('blog_posts').select('title, excerpt, body').eq('id', postId).single()
+      if (error || !post) throw new Error('Could not load post content')
+
+      const html = `<h1>${post.title}</h1>\n${post.excerpt ? `<p><em>${post.excerpt}</em></p>\n` : ''}${post.body}`
+      const plain = html.replace(/<[^>]+>/g, '').replace(/\n{3,}/g, '\n\n')
+
+      await navigator.clipboard.write([
+        new ClipboardItem({
+          'text/html': new Blob([html], { type: 'text/html' }),
+          'text/plain': new Blob([plain], { type: 'text/plain' }),
+        }),
+      ])
+      toast.success('Copied with formatting! Opening Beehiiv — paste into a new post.')
+      window.open('https://app.beehiiv.com/posts', '_blank')
     } catch (e: any) {
-      toast.error(e.message || 'Failed to send to Beehiiv')
+      toast.error(e.message || 'Could not copy. Your browser may not support rich copy.')
     } finally {
       setSendingBeehiivId(null)
     }
@@ -301,10 +305,10 @@ export default function AdminPage() {
                       </span>
                       <a href={`/journal/${post.slug}`} target="_blank"
                         className="text-[12px] text-orange hover:underline">View →</a>
-                      <button onClick={() => handleSendToBeehiiv(post.id)}
+                      <button onClick={() => handleCopyForBeehiiv(post.id)}
                         disabled={sendingBeehiivId === post.id}
                         className="text-[12px] text-muted hover:text-ink hover:underline disabled:opacity-50">
-                        {sendingBeehiivId === post.id ? 'Sending…' : 'Send to Beehiiv'}
+                        {sendingBeehiivId === post.id ? 'Copying…' : 'Copy for Beehiiv'}
                       </button>
                       <button onClick={() => handleEditClick(post.id)}
                         className="text-[12px] text-muted hover:text-ink hover:underline">Edit</button>
