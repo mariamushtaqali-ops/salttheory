@@ -154,6 +154,12 @@ export default function TopNav() {
             Journal
           </Link>
 
+          <Link href="/decision-tools"
+            className={`px-3 py-2 rounded-[8px] text-[13px] font-medium transition-colors
+              ${pathname === '/decision-tools' ? 'text-ink bg-cream' : 'text-muted hover:text-ink hover:bg-cream'}`}>
+            Decision Tools
+          </Link>
+
           <Link href="/contact"
             className={`px-3 py-2 rounded-[8px] text-[13px] font-medium transition-colors
               ${pathname === '/contact' ? 'text-ink bg-cream' : 'text-muted hover:text-ink hover:bg-cream'}`}>
@@ -269,6 +275,7 @@ export default function TopNav() {
                 </Link>
               )}
               <Link href="/journal" className="block px-3 py-2.5 text-[13px] font-medium text-ink hover:bg-cream rounded-[10px] transition-colors">Journal</Link>
+              <Link href="/decision-tools" className="block px-3 py-2.5 text-[13px] font-medium text-ink hover:bg-cream rounded-[10px] transition-colors">Decision Tools</Link>
               <Link href="/contact" className="block px-3 py-2.5 text-[13px] font-medium text-ink hover:bg-cream rounded-[10px] transition-colors">Contact</Link>
 
               <div className="h-px bg-border my-2" />
