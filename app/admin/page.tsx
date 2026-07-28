@@ -3,6 +3,7 @@ import { useState, useEffect } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { useRouter } from 'next/navigation'
 import toast from 'react-hot-toast'
+import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts'
 
 interface BlogPost {
   id: string; title: string; slug: string; excerpt: string; published: boolean; created_at: string
@@ -17,7 +18,17 @@ interface AssetFile {
   name: string; size: number; created_at: string; url: string
 }
 
-type Tab = 'posts' | 'new-post' | 'users' | 'subscribers' | 'assets'
+type Tab = 'posts' | 'new-post' | 'users' | 'subscribers' | 'assets' | 'usage'
+
+interface StatsResponse {
+  totals30: Record<string, number>
+  totals7: Record<string, number>
+  daily: Array<Record<string, any>>
+  eventNames: string[]
+  uniqueAnon: number
+  uniqueUsers: number
+  topPosts: Array<{ slug: string; title: string; count7: number; count30: number }>
+}
 
 export default function AdminPage() {
   const router = useRouter()
@@ -29,6 +40,9 @@ export default function AdminPage() {
   const [assets, setAssets] = useState<AssetFile[]>([])
   const [uploading, setUploading] = useState(false)
   const [loading, setLoading] = useState(true)
+  const [stats, setStats] = useState<StatsResponse | null>(null)
+  const [statsLoading, setStatsLoading] = useState(false)
+  const [sendingBeehiivId, setSendingBeehiivId] = useState<string | null>(null)
 
   // New post form
   const [title, setTitle] = useState('')
@@ -72,7 +86,14 @@ export default function AdminPage() {
         body: JSON.stringify(editingId ? { id: editingId, title, slug, excerpt, body } : { title, slug, excerpt, body }),
       })
       if (!res.ok) throw new Error(await res.text())
-      toast.success(editingId ? 'Post updated' : 'Post published and newsletter sent!')
+      const publishResult = await res.json()
+      if (editingId) {
+        toast.success('Post updated')
+      } else if (publishResult.beehiiv?.sent) {
+        toast.success('Post published and newsletter sent!')
+      } else {
+        toast.error(`Post published, but Beehiiv send failed: ${publishResult.beehiiv?.error || 'unknown error'}`)
+      }
       setTitle(''); setSlug(''); setExcerpt(''); setBody(''); setEditingId(null)
       // Reload posts
       const { data } = await supabase.from('blog_posts').select('id,title,slug,excerpt,published,created_at').order('created_at', { ascending: false })
@@ -101,6 +122,27 @@ export default function AdminPage() {
     setTab('posts')
   }
 
+  async function handleSendToBeehiiv(postId: string) {
+    setSendingBeehiivId(postId)
+    try {
+      const res = await fetch('/api/admin/beehiiv-resend', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ postId }),
+      })
+      const data = await res.json()
+      if (res.ok && data.beehiiv?.sent) {
+        toast.success('Sent to Beehiiv!')
+      } else {
+        toast.error(`Beehiiv send failed: ${data.beehiiv?.error || data.error || 'unknown error'}`)
+      }
+    } catch (e: any) {
+      toast.error(e.message || 'Failed to send to Beehiiv')
+    } finally {
+      setSendingBeehiivId(null)
+    }
+  }
+
   async function loadAssets() {
     try {
       const res = await fetch('/api/admin/assets')
@@ -108,6 +150,20 @@ export default function AdminPage() {
       if (res.ok) setAssets(data.files || [])
     } catch {
       toast.error('Could not load assets')
+    }
+  }
+
+  async function loadStats() {
+    setStatsLoading(true)
+    try {
+      const res = await fetch('/api/admin/stats')
+      const data = await res.json()
+      if (res.ok) setStats(data)
+      else toast.error('Could not load usage stats')
+    } catch {
+      toast.error('Could not load usage stats')
+    } finally {
+      setStatsLoading(false)
     }
   }
 
@@ -184,6 +240,7 @@ export default function AdminPage() {
     { id: 'assets',      label: 'Assets',      count: assets.length },
     { id: 'users',       label: 'Users',       count: users.length },
     { id: 'subscribers', label: 'Subscribers', count: subscribers.length },
+    { id: 'usage',       label: 'Usage' },
   ]
 
   return (
@@ -200,7 +257,7 @@ export default function AdminPage() {
       {/* Tabs */}
       <div className="border-b border-border bg-light px-6 flex gap-1">
         {TABS.map(t => (
-          <button key={t.id} onClick={() => { setTab(t.id); if (t.id === 'assets') loadAssets() }}
+          <button key={t.id} onClick={() => { setTab(t.id); if (t.id === 'assets') loadAssets(); if (t.id === 'usage' && !stats) loadStats() }}
             className={`px-4 py-3 text-[13px] font-medium transition-colors border-b-2 -mb-px
               ${tab === t.id
                 ? 'border-orange text-orange'
@@ -244,6 +301,11 @@ export default function AdminPage() {
                       </span>
                       <a href={`/journal/${post.slug}`} target="_blank"
                         className="text-[12px] text-orange hover:underline">View →</a>
+                      <button onClick={() => handleSendToBeehiiv(post.id)}
+                        disabled={sendingBeehiivId === post.id}
+                        className="text-[12px] text-muted hover:text-ink hover:underline disabled:opacity-50">
+                        {sendingBeehiivId === post.id ? 'Sending…' : 'Send to Beehiiv'}
+                      </button>
                       <button onClick={() => handleEditClick(post.id)}
                         className="text-[12px] text-muted hover:text-ink hover:underline">Edit</button>
                     </div>
@@ -446,6 +508,142 @@ export default function AdminPage() {
                   </div>
                 ))}
               </div>
+            )}
+          </div>
+        )}
+
+        {/* USAGE */}
+        {tab === 'usage' && (
+          <div>
+            <div className="flex justify-between items-center mb-4">
+              <div>
+                <h2 className="font-serif text-[20px]">Tool usage</h2>
+                <p className="text-[13px] text-muted mt-1">
+                  Pulled from the events log. Last 30 days, refreshed each time you open this tab.
+                </p>
+              </div>
+              <button onClick={loadStats} disabled={statsLoading}
+                className="text-[12px] font-semibold text-orange hover:underline disabled:opacity-50">
+                {statsLoading ? 'Refreshing…' : 'Refresh'}
+              </button>
+            </div>
+
+            {statsLoading && !stats ? (
+              <p className="text-muted text-[14px]">Loading usage stats…</p>
+            ) : !stats ? (
+              <div className="card border-dashed p-10 text-center">
+                <p className="text-[13px] text-muted">Could not load usage stats. Try refresh.</p>
+              </div>
+            ) : (
+              <>
+                {/* Summary cards */}
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
+                  <div className="card p-4">
+                    <p className="text-[10px] font-bold uppercase tracking-wide text-muted mb-1">Recipe Studio (30d)</p>
+                    <p className="font-serif text-[24px] text-ink">{stats.totals30['Recipe completed'] || 0}</p>
+                    <p className="text-[11px] text-muted mt-0.5">completed · {stats.totals30['Recipe Studio opened'] || 0} opened</p>
+                  </div>
+                  <div className="card p-4">
+                    <p className="text-[10px] font-bold uppercase tracking-wide text-muted mb-1">Plate Profit (30d)</p>
+                    <p className="font-serif text-[24px] text-ink">{stats.totals30['Costing completed'] || 0}</p>
+                    <p className="text-[11px] text-muted mt-0.5">completed · {stats.totals30['Plate Profit opened'] || 0} opened</p>
+                  </div>
+                  <div className="card p-4">
+                    <p className="text-[10px] font-bold uppercase tracking-wide text-muted mb-1">New accounts (30d)</p>
+                    <p className="font-serif text-[24px] text-ink">{stats.totals30['Account created'] || 0}</p>
+                    <p className="text-[11px] text-muted mt-0.5">{stats.totals30['Signup panel shown'] || 0} signup panels shown</p>
+                  </div>
+                  <div className="card p-4">
+                    <p className="text-[10px] font-bold uppercase tracking-wide text-muted mb-1">Unique visitors (30d)</p>
+                    <p className="font-serif text-[24px] text-ink">{stats.uniqueAnon + stats.uniqueUsers}</p>
+                    <p className="text-[11px] text-muted mt-0.5">{stats.uniqueUsers} logged in · {stats.uniqueAnon} anonymous</p>
+                  </div>
+                  <div className="card p-4">
+                    <p className="text-[10px] font-bold uppercase tracking-wide text-muted mb-1">Blog reads (30d)</p>
+                    <p className="font-serif text-[24px] text-ink">{stats.topPosts.reduce((sum, p) => sum + p.count30, 0)}</p>
+                    <p className="text-[11px] text-muted mt-0.5">across {stats.topPosts.length} post{stats.topPosts.length === 1 ? '' : 's'}</p>
+                  </div>
+                </div>
+
+                {/* Daily trend */}
+                <div className="card p-5 mb-6">
+                  <p className="text-[13px] font-semibold text-ink mb-4">Daily activity — last 14 days</p>
+                  {stats.daily.every(d => Object.keys(d).length <= 1) ? (
+                    <p className="text-[13px] text-muted">No events logged in the last 14 days yet.</p>
+                  ) : (
+                    <ResponsiveContainer width="100%" height={260}>
+                      <LineChart data={stats.daily}>
+                        <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                        <XAxis dataKey="date" tick={{ fontSize: 11 }}
+                          tickFormatter={(d: string) => d.slice(5)} />
+                        <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
+                        <Tooltip />
+                        <Legend wrapperStyle={{ fontSize: 12 }} />
+                        <Line type="monotone" dataKey="Recipe completed" stroke="#d97706" strokeWidth={2} dot={false} />
+                        <Line type="monotone" dataKey="Costing completed" stroke="#16a34a" strokeWidth={2} dot={false} />
+                        <Line type="monotone" dataKey="Account created" stroke="#2563eb" strokeWidth={2} dot={false} />
+                      </LineChart>
+                    </ResponsiveContainer>
+                  )}
+                </div>
+
+                {/* Blog reads by post */}
+                <div className="card overflow-hidden mb-6">
+                  <div className="px-4 pt-4">
+                    <p className="text-[13px] font-semibold text-ink">Journal reads by post</p>
+                  </div>
+                  <div className="overflow-x-auto mt-2">
+                    <table className="w-full text-[13px]">
+                      <thead>
+                        <tr className="border-b border-border bg-light">
+                          {['Post', 'Last 7 days', 'Last 30 days'].map(h => (
+                            <th key={h} className="text-left px-4 py-3 text-[10px] font-bold uppercase tracking-wide text-muted">{h}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {stats.topPosts.length === 0 ? (
+                          <tr><td colSpan={3} className="px-4 py-8 text-center text-muted">No journal reads logged yet</td></tr>
+                        ) : stats.topPosts.map(p => (
+                          <tr key={p.slug} className="border-b border-border last:border-none hover:bg-light">
+                            <td className="px-4 py-3 text-ink">
+                              <a href={`/journal/${p.slug}`} target="_blank" className="hover:text-orange hover:underline">{p.title}</a>
+                            </td>
+                            <td className="px-4 py-3 text-muted">{p.count7}</td>
+                            <td className="px-4 py-3 text-muted">{p.count30}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                {/* All events, raw totals */}
+                <div className="card overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-[13px]">
+                      <thead>
+                        <tr className="border-b border-border bg-light">
+                          {['Event', 'Last 7 days', 'Last 30 days'].map(h => (
+                            <th key={h} className="text-left px-4 py-3 text-[10px] font-bold uppercase tracking-wide text-muted">{h}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {stats.eventNames.length === 0 ? (
+                          <tr><td colSpan={3} className="px-4 py-8 text-center text-muted">No events logged yet</td></tr>
+                        ) : stats.eventNames.map(name => (
+                          <tr key={name} className="border-b border-border last:border-none hover:bg-light">
+                            <td className="px-4 py-3 text-ink">{name}</td>
+                            <td className="px-4 py-3 text-muted">{stats.totals7[name] || 0}</td>
+                            <td className="px-4 py-3 text-muted">{stats.totals30[name] || 0}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </>
             )}
           </div>
         )}

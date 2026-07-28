@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
+import { sendToBeehiiv } from '@/lib/beehiiv'
 
 export async function POST(req: NextRequest) {
   try {
@@ -25,31 +26,9 @@ export async function POST(req: NextRequest) {
     if (error) throw error
 
     // Auto-send to Beehiiv
-    if (process.env.BEEHIIV_API_KEY && process.env.BEEHIIV_PUBLICATION_ID) {
-      try {
-        await fetch(
-          `https://api.beehiiv.com/v2/publications/${process.env.BEEHIIV_PUBLICATION_ID}/posts`,
-          {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${process.env.BEEHIIV_API_KEY}`,
-            },
-            body: JSON.stringify({
-              title,
-              subtitle: excerpt || '',
-              content: body,
-              status: 'confirmed',
-              send_at: new Date().toISOString(),
-            }),
-          }
-        )
-      } catch (e) {
-        console.error('Beehiiv send error:', e)
-      }
-    }
+    const beehiiv = await sendToBeehiiv(title, excerpt, body)
 
-    return NextResponse.json({ success: true, post })
+    return NextResponse.json({ success: true, post, beehiiv })
   } catch (e: any) {
     console.error('Blog post error:', e)
     return NextResponse.json({ error: e.message || 'Failed' }, { status: 500 })
