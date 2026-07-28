@@ -18,7 +18,13 @@ interface AssetFile {
   name: string; size: number; created_at: string; url: string
 }
 
-type Tab = 'posts' | 'new-post' | 'users' | 'subscribers' | 'assets' | 'usage'
+interface DecisionTool {
+  id: string; title: string; description: string | null
+  file_url: string; file_name: string; published: boolean
+  sort_order: number; created_at: string
+}
+
+type Tab = 'posts' | 'new-post' | 'users' | 'subscribers' | 'assets' | 'usage' | 'decision-tools'
 
 interface StatsResponse {
   totals30: Record<string, number>
@@ -43,6 +49,11 @@ export default function AdminPage() {
   const [stats, setStats] = useState<StatsResponse | null>(null)
   const [statsLoading, setStatsLoading] = useState(false)
   const [sendingBeehiivId, setSendingBeehiivId] = useState<string | null>(null)
+  const [decisionTools, setDecisionTools] = useState<DecisionTool[]>([])
+  const [dtUploading, setDtUploading] = useState(false)
+  const [dtTitle, setDtTitle] = useState('')
+  const [dtDescription, setDtDescription] = useState('')
+  const [dtFile, setDtFile] = useState<File | null>(null)
 
   // New post form
   const [title, setTitle] = useState('')
@@ -147,6 +158,72 @@ export default function AdminPage() {
     }
   }
 
+  async function loadDecisionTools() {
+    try {
+      const res = await fetch('/api/admin/decision-tools')
+      const data = await res.json()
+      if (res.ok) setDecisionTools(data.tools || [])
+    } catch {
+      toast.error('Could not load Decision Tools')
+    }
+  }
+
+  async function handleUploadDecisionTool(e: React.FormEvent) {
+    e.preventDefault()
+    if (!dtFile) { toast.error('Choose a file first'); return }
+    if (!dtTitle.trim()) { toast.error('Title is required'); return }
+    setDtUploading(true)
+    try {
+      const formData = new FormData()
+      formData.append('file', dtFile)
+      formData.append('title', dtTitle.trim())
+      formData.append('description', dtDescription.trim())
+      const res = await fetch('/api/admin/decision-tools', { method: 'POST', body: formData })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || 'Upload failed')
+      toast.success('Added — live on the homepage')
+      setDtTitle(''); setDtDescription(''); setDtFile(null)
+      const fileInput = document.getElementById('dt-file-input') as HTMLInputElement | null
+      if (fileInput) fileInput.value = ''
+      await loadDecisionTools()
+    } catch (err: any) {
+      toast.error(err.message || 'Upload failed')
+    } finally {
+      setDtUploading(false)
+    }
+  }
+
+  async function handleTogglePublished(tool: DecisionTool) {
+    try {
+      const res = await fetch('/api/admin/decision-tools', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: tool.id, published: !tool.published }),
+      })
+      if (!res.ok) throw new Error('Update failed')
+      setDecisionTools(prev => prev.map(t => t.id === tool.id ? { ...t, published: !t.published } : t))
+      toast.success(tool.published ? 'Hidden from homepage' : 'Now live on homepage')
+    } catch {
+      toast.error('Could not update')
+    }
+  }
+
+  async function handleDeleteDecisionTool(id: string, title: string) {
+    if (!confirm(`Delete "${title}"? This removes it from the homepage and cannot be undone.`)) return
+    try {
+      const res = await fetch('/api/admin/decision-tools', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id }),
+      })
+      if (!res.ok) throw new Error('Delete failed')
+      toast.success('Deleted')
+      setDecisionTools(prev => prev.filter(t => t.id !== id))
+    } catch {
+      toast.error('Delete failed')
+    }
+  }
+
   async function loadAssets() {
     try {
       const res = await fetch('/api/admin/assets')
@@ -245,6 +322,7 @@ export default function AdminPage() {
     { id: 'users',       label: 'Users',       count: users.length },
     { id: 'subscribers', label: 'Subscribers', count: subscribers.length },
     { id: 'usage',       label: 'Usage' },
+    { id: 'decision-tools', label: 'Decision Tools', count: decisionTools.length },
   ]
 
   return (
@@ -261,7 +339,7 @@ export default function AdminPage() {
       {/* Tabs */}
       <div className="border-b border-border bg-light px-6 flex gap-1">
         {TABS.map(t => (
-          <button key={t.id} onClick={() => { setTab(t.id); if (t.id === 'assets') loadAssets(); if (t.id === 'usage' && !stats) loadStats() }}
+          <button key={t.id} onClick={() => { setTab(t.id); if (t.id === 'assets') loadAssets(); if (t.id === 'usage' && !stats) loadStats(); if (t.id === 'decision-tools' && decisionTools.length === 0) loadDecisionTools() }}
             className={`px-4 py-3 text-[13px] font-medium transition-colors border-b-2 -mb-px
               ${tab === t.id
                 ? 'border-orange text-orange'
@@ -648,6 +726,76 @@ export default function AdminPage() {
                   </div>
                 </div>
               </>
+            )}
+          </div>
+        )}
+
+        {/* DECISION TOOLS */}
+        {tab === 'decision-tools' && (
+          <div>
+            <div className="mb-4">
+              <h2 className="font-serif text-[20px]">Decision Tools</h2>
+              <p className="text-[13px] text-muted mt-1">
+                Free downloadable resources shown on your homepage. Upload a file, give it a title, and it goes live instantly.
+              </p>
+            </div>
+
+            {/* Upload form */}
+            <form onSubmit={handleUploadDecisionTool} className="card p-5 mb-6 space-y-3">
+              <div>
+                <label className="text-[11px] font-bold uppercase tracking-wide text-muted block mb-1.5">Title</label>
+                <input value={dtTitle} onChange={e => setDtTitle(e.target.value)}
+                  placeholder="e.g. Weekly Costing Tracker"
+                  className="w-full border border-border rounded-lg px-3 py-2 text-[14px]" />
+              </div>
+              <div>
+                <label className="text-[11px] font-bold uppercase tracking-wide text-muted block mb-1.5">Short description (optional)</label>
+                <input value={dtDescription} onChange={e => setDtDescription(e.target.value)}
+                  placeholder="One line about what this helps with"
+                  className="w-full border border-border rounded-lg px-3 py-2 text-[14px]" />
+              </div>
+              <div>
+                <label className="text-[11px] font-bold uppercase tracking-wide text-muted block mb-1.5">File</label>
+                <input id="dt-file-input" type="file"
+                  onChange={e => setDtFile(e.target.files?.[0] || null)}
+                  className="w-full text-[13px]" />
+              </div>
+              <button type="submit" disabled={dtUploading}
+                className="btn-primary px-5 py-2.5 text-[13px] disabled:opacity-60">
+                {dtUploading ? 'Uploading…' : '+ Add Decision Tool'}
+              </button>
+            </form>
+
+            {decisionTools.length === 0 ? (
+              <div className="card border-dashed p-10 text-center">
+                <p className="font-serif text-[18px] mb-2">No Decision Tools yet</p>
+                <p className="text-[13px] text-muted">Add your first free download above — it'll appear in the Decision Tools section on your homepage.</p>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {decisionTools.map(t => (
+                  <div key={t.id} className="card p-4 flex items-center justify-between gap-4">
+                    <div className="flex-1 min-w-0">
+                      <p className="text-[14px] font-semibold text-ink truncate">{t.title}</p>
+                      {t.description && <p className="text-[12px] text-muted truncate mt-0.5">{t.description}</p>}
+                      <p className="text-[11px] text-muted mt-0.5">{t.file_name} · {new Date(t.created_at).toLocaleDateString('en-GB')}</p>
+                    </div>
+                    <div className="flex items-center gap-3 flex-shrink-0">
+                      <button onClick={() => handleTogglePublished(t)}
+                        className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full
+                          ${t.published ? 'bg-green/10 text-green' : 'bg-border text-muted'}`}>
+                        {t.published ? 'Live' : 'Hidden'}
+                      </button>
+                      <button onClick={() => { navigator.clipboard.writeText(t.file_url); toast.success('Link copied') }}
+                        className="text-[12px] text-orange hover:underline">Copy link</button>
+                      <a href={t.file_url} target="_blank"
+                        className="text-[12px] text-muted hover:text-ink hover:underline">View →</a>
+                      <button onClick={() => handleDeleteDecisionTool(t.id, t.title)}
+                        className="text-[12px] text-muted hover:text-red-500 hover:underline">Delete</button>
+                    </div>
+                  </div>
+                ))}
+              </div>
             )}
           </div>
         )}
