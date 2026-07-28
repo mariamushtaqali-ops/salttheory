@@ -4,6 +4,7 @@ import Logo from '@/components/ui/Logo'
 import Link from 'next/link'
 import NewsletterSignup from '@/components/ui/NewsletterSignup'
 import MarkJournalRead from '@/components/ui/MarkJournalRead'
+import TrackJournalView from '@/components/ui/TrackJournalView'
 
 export default async function BlogPostPage({ params }: { params: { slug: string } }) {
   const supabase = createClient()
@@ -19,6 +20,7 @@ export default async function BlogPostPage({ params }: { params: { slug: string 
   return (
     <div className="min-h-screen bg-cream flex flex-col">
       <MarkJournalRead />
+      <TrackJournalView slug={params.slug} title={post.title} />
 
       <main className="flex-1 max-w-[720px] mx-auto w-full px-6 py-12">
         <Link href="/journal" className="text-[12px] font-bold text-muted hover:text-orange transition-colors mb-6 block">
