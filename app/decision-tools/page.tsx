@@ -1,4 +1,5 @@
 import { createClient } from '@/lib/supabase/server'
+import GatedDownloadCard from '@/components/ui/GatedDownloadCard'
 
 export default async function DecisionToolsPage() {
   const supabase = createClient()
@@ -17,7 +18,7 @@ export default async function DecisionToolsPage() {
             <div className="eyebrow justify-center mb-3">Free resources</div>
             <h1 className="font-serif text-[clamp(28px,4vw,42px)] text-ink">Decision Tools</h1>
             <p className="text-[15px] text-muted mt-3 max-w-[560px] mx-auto leading-relaxed">
-              Free, practical downloads to help you make better decisions in your food business — no signup required.
+              Free, practical downloads to help you make better decisions in your food business — just pop in your email.
             </p>
           </div>
 
@@ -28,20 +29,12 @@ export default async function DecisionToolsPage() {
           ) : (
             <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {decisionTools.map(t => (
-                <a key={t.id} href={t.file_url} target="_blank" rel="noopener noreferrer"
-                  className="card p-5 flex flex-col transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
-                  <svg viewBox="0 0 40 40" className="w-9 h-9 mb-3" fill="none">
-                    <rect x="8" y="4" width="24" height="32" rx="3" fill="none" stroke="#E96B3C" strokeWidth="2"/>
-                    <path d="M22 4v8h8" fill="none" stroke="#E96B3C" strokeWidth="2"/>
-                    <line x1="13" y1="22" x2="27" y2="22" stroke="#E96B3C" strokeWidth="2" strokeLinecap="round"/>
-                    <line x1="13" y1="27" x2="23" y2="27" stroke="#E96B3C" strokeWidth="2" strokeLinecap="round"/>
-                  </svg>
-                  <h3 className="font-serif text-[18px] text-ink mb-1.5">{t.title}</h3>
-                  {t.description && (
-                    <p className="text-[13px] text-muted leading-relaxed mb-4 flex-1">{t.description}</p>
-                  )}
-                  <span className="text-[13px] font-semibold text-orange mt-auto">Download →</span>
-                </a>
+                <GatedDownloadCard
+                  key={t.id}
+                  title={t.title}
+                  description={t.description}
+                  fileUrl={t.file_url}
+                />
               ))}
             </div>
           )}
